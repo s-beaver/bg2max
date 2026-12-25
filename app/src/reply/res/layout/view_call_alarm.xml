@@ -20,8 +20,10 @@
         android:textSize="12sp"
         android:textColor="#666666" />
 
+    <!-- saveEnabled=false: восстановленное системой старое положение отменило бы команду из чата. -->
     <com.google.android.material.materialswitch.MaterialSwitch
         android:id="@+id/switchCallEnabled"
+        android:saveEnabled="false"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
@@ -231,6 +233,57 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="От 15 до 300, обычно 40. Отсчёт — с начала вызова; отвеченный звонок тоже оборвётся, поэтому для разговора поставьте 120–180. Чем больше время, тем вероятнее, что неотвеченный звонок попадёт в голосовую почту (это может быть платно), и тем позже начнётся звонок на номер 2."
+        android:textSize="12sp"
+        android:textColor="#666666" />
+
+    <CheckBox
+        android:id="@+id/checkboxOfflineCalls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Включать звонки, если нет интернета (даже когда «Звонить при тревоге» выключено)" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Интернета нет дольше"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/inputOfflineMinutes"
+            android:layout_width="64dp"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:hint="15"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:maxLength="3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="минут (5–120)"
+            android:textSize="14sp" />
+
+    </LinearLayout>
+
+    <CheckBox
+        android:id="@+id/checkboxCommands"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Принимать команды из чата MAX" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="#тревоги-вкл, #тревоги-выкл (можно на время: #тревоги-выкл 2ч), #статус, #помощь. Команду может отправить любой участник выбранного чата. Приложение отвечает в чат на каждую; нет ответа — команда не дошла. Не дойдёт, если на этом телефоне не работает MAX, чат открыт на экране или скрыт текст уведомлений."
         android:textSize="12sp"
         android:textColor="#666666" />
 

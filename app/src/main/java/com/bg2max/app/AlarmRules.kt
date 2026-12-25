@@ -71,6 +71,12 @@ object AlarmRules {
     fun parseNumber(text: String): Double? =
         text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
 
+    const val DEFAULT_OFFLINE_MINUTES = 15
+
+    /** Сколько минут без интернета ждать, прежде чем включить звонки: пусто — 15, в пределах 5–120. */
+    fun parseOfflineMinutes(text: String): Int =
+        text.trim().toIntOrNull()?.coerceIn(5, 120) ?: DEFAULT_OFFLINE_MINUTES
+
     const val DEFAULT_RING_SECONDS = 40
 
     /** Верхняя граница — чтобы круг на два номера уложился в 15 минут между кругами. */

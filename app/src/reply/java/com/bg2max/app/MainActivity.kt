@@ -30,6 +30,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
 
+    /** Переключатель ставим сами по сохранённому состоянию — это не нажатие пользователя. */
+    private var syncingCallSwitch = false
+
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
             startForwardService()
@@ -81,7 +84,9 @@ class MainActivity : AppCompatActivity() {
         }
         binding.callAlarm.btnSim.setOnClickListener { pickSim() }
         binding.callAlarm.btnTestCall.setOnClickListener { confirmTestCall() }
-        binding.callAlarm.switchCallEnabled.setOnCheckedChangeListener { _, checked -> onToggleCallAlarm(checked) }
+        binding.callAlarm.switchCallEnabled.setOnCheckedChangeListener { _, checked ->
+            if (!syncingCallSwitch) onToggleCallAlarm(checked)
+        }
     }
 
     override fun onResume() {
@@ -138,7 +143,11 @@ class MainActivity : AppCompatActivity() {
         call.btnCallPermissions.isEnabled = !hasCallPermissions
         call.textSim.text = CallAlarm.simStatus(this)
         call.btnSim.isEnabled = hasCallPermissions
-        call.textCallState.text = if (CallAlarm.getSettings(this).enabled) CallAlarm.alarmStatus(this) else ""
+        call.textCallState.text = CallAlarm.callState(this)
+        // Звонки могли включить или выключить командой из чата: иначе «Сохранить» вернуло бы старое.
+        syncingCallSwitch = true
+        call.switchCallEnabled.isChecked = CallAlarm.getSettings(this).enabled
+        syncingCallSwitch = false
     }
 
     private fun showCallSettings(s: CallAlarm.Settings) {
@@ -154,6 +163,9 @@ class MainActivity : AppCompatActivity() {
             checkboxConfirmSecond.isChecked = s.confirmSecond
             checkboxSpeakerphone.isChecked = s.speakerphone
             inputRingSeconds.setText(s.ringSeconds.toString())
+            checkboxCommands.isChecked = s.commands
+            checkboxOfflineCalls.isChecked = s.offlineCalls
+            inputOfflineMinutes.setText(s.offlineMinutes.toString())
         }
     }
 
@@ -167,22 +179,17 @@ class MainActivity : AppCompatActivity() {
             low = AlarmRules.Threshold(num(inputLowLevel), num(inputLowRate)),
             confirmSecond = checkboxConfirmSecond.isChecked,
             speakerphone = checkboxSpeakerphone.isChecked,
-            ringSeconds = AlarmRules.parseRingSeconds(inputRingSeconds.text.toString())
+            ringSeconds = AlarmRules.parseRingSeconds(inputRingSeconds.text.toString()),
+            commands = checkboxCommands.isChecked,
+            offlineCalls = checkboxOfflineCalls.isChecked,
+            offlineMinutes = AlarmRules.parseOfflineMinutes(inputOfflineMinutes.text.toString())
         )
-    }
-
-    /** Что мешает включить звонок; null — можно. */
-    private fun callAlarmProblem(s: CallAlarm.Settings): String? = when {
-        !CallAlarm.hasPermissions(this) -> "Сначала разрешите звонки"
-        s.phones.isEmpty() -> "Укажите хотя бы один номер"
-        !s.high.isSet && !s.low.isSet -> "Задайте хотя бы один порог: уровень или скорость"
-        else -> null
     }
 
     private fun onToggleCallAlarm(checked: Boolean) {
         val s = readCallSettings()
         if (checked) {
-            val problem = callAlarmProblem(s)
+            val problem = CallAlarm.problem(this, s)
             if (problem != null) {
                 Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
                 binding.callAlarm.switchCallEnabled.isChecked = false
@@ -194,18 +201,13 @@ class MainActivity : AppCompatActivity() {
         }
         CallAlarm.setSettings(this, s)
         binding.callAlarm.inputRingSeconds.setText(s.ringSeconds.toString())
+        binding.callAlarm.inputOfflineMinutes.setText(s.offlineMinutes.toString())
         Prefs.appendLog(this, "Звонок при тревоге " + if (checked) "включён: ${describeRules(s)}" else "выключен")
         refresh()
     }
 
-    private fun describeRules(s: CallAlarm.Settings): String {
-        fun rule(t: AlarmRules.Threshold, sign: String, rate: String) = listOfNotNull(
-            t.levelMmol?.let { "$sign %.1f".format(it) },
-            t.rateMmolPer5Min?.let { "$rate %.1f за 5 мин".format(it) }
-        ).joinToString(" и ").ifEmpty { "выкл" }
-        return "высокий: ${rule(s.high, "≥", "рост ≥")}; низкий: ${rule(s.low, "≤", "падение ≥")}; " +
-            "номеров: ${s.phones.size}; второе показание: " + if (s.confirmSecond) "да" else "нет"
-    }
+    private fun describeRules(s: CallAlarm.Settings): String = CallAlarm.describeThresholds(s) +
+        "; номеров: ${s.phones.size}; второе показание: " + if (s.confirmSecond) "да" else "нет"
 
     private fun pickSim() {
         val sims = CallAlarm.availableSims(this) {
@@ -295,16 +297,19 @@ class MainActivity : AppCompatActivity() {
     private fun saveOptions(showToast: Boolean) {
         Prefs.setMessageOptions(this, MessageOptionsView.read(binding.messageOptions))
         val call = readCallSettings()
-        val problem = if (call.enabled) callAlarmProblem(call) else null
+        val problem = if (call.enabled || call.offlineCalls) CallAlarm.problem(this, call) else null
         if (problem != null) {
             // Номера или пороги стёрли при включённом звонке — выключаем, чтобы не было иллюзии защиты.
+            binding.callAlarm.checkboxOfflineCalls.isChecked = false
             binding.callAlarm.switchCallEnabled.isChecked = false
+            CallAlarm.setSettings(this, readCallSettings())
             Toast.makeText(this, "Звонок при тревоге выключен: $problem", Toast.LENGTH_LONG).show()
             return
         }
         CallAlarm.setSettings(this, call)
         // Пустое или слишком большое значение заменено — показываем то, что действует.
         binding.callAlarm.inputRingSeconds.setText(call.ringSeconds.toString())
+        binding.callAlarm.inputOfflineMinutes.setText(call.offlineMinutes.toString())
         if (showToast) Toast.makeText(this, "Настройки сохранены", Toast.LENGTH_SHORT).show()
     }
 

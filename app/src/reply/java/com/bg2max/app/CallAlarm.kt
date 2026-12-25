@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -18,6 +19,7 @@ import android.telephony.TelephonyManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.bg2max.app.AlarmRules.Kind
+import com.bg2max.app.ChatCommands.Command
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -65,7 +67,12 @@ object CallAlarm {
         val low: AlarmRules.Threshold,
         val confirmSecond: Boolean,
         val speakerphone: Boolean,
-        val ringSeconds: Int
+        val ringSeconds: Int,
+        /** Принимать команды из выбранного чата (ChatCommands). */
+        val commands: Boolean,
+        /** Включать звонки самим, если интернета нет дольше [offlineMinutes]. */
+        val offlineCalls: Boolean,
+        val offlineMinutes: Int
     ) {
         val phones: List<String> get() = listOf(phone1, phone2).filter { it.isNotEmpty() }
     }
@@ -81,6 +88,15 @@ object CallAlarm {
     private const val KEY_CONFIRM_SECOND = "confirm_second"
     private const val KEY_SPEAKERPHONE = "speakerphone"
     private const val KEY_RING_SECONDS = "ring_seconds"
+    private const val KEY_COMMANDS = "commands"
+    private const val KEY_OFFLINE_CALLS = "offline_calls"
+    private const val KEY_OFFLINE_MINUTES = "offline_minutes"
+    private const val KEY_PAUSE_UNTIL = "pause_until"
+    private const val KEY_LAST_COMMAND_TIME = "last_command_time"
+    private const val KEY_OFFLINE_SINCE = "offline_since"
+    private const val KEY_OFFLINE_CHECKED = "offline_checked"
+    private const val KEY_OFFLINE_ACTIVE = "offline_active"
+    private const val KEY_OFFLINE_SUPPRESSED = "offline_suppressed"
     private const val KEY_SIM_COMPONENT = "sim_component"
     private const val KEY_SIM_ID = "sim_id"
     private const val KEY_SIM_LABEL = "sim_label"
@@ -107,12 +123,27 @@ object CallAlarm {
             low = AlarmRules.Threshold(num(KEY_LOW_LEVEL), num(KEY_LOW_RATE)),
             confirmSecond = p.getBoolean(KEY_CONFIRM_SECOND, true),
             speakerphone = p.getBoolean(KEY_SPEAKERPHONE, false),
-            ringSeconds = p.getInt(KEY_RING_SECONDS, AlarmRules.DEFAULT_RING_SECONDS)
+            ringSeconds = p.getInt(KEY_RING_SECONDS, AlarmRules.DEFAULT_RING_SECONDS),
+            commands = p.getBoolean(KEY_COMMANDS, false),
+            offlineCalls = p.getBoolean(KEY_OFFLINE_CALLS, false),
+            offlineMinutes = p.getInt(KEY_OFFLINE_MINUTES, AlarmRules.DEFAULT_OFFLINE_MINUTES)
         )
     }
 
+    @Synchronized
     fun setSettings(context: Context, s: Settings) {
         fun str(v: Double?) = v?.toString()
+        val old = getSettings(context)
+        if (old.enabled != s.enabled) {
+            // Незаконченная тревога с прошлого включения не должна съесть круги звонков новой.
+            saveActive(context, null)
+            saveStreak(context, null)
+            prefs(context).edit().remove(KEY_PAUSE_UNTIL).apply()
+        }
+        // Команды, написанные до разрешения, не выполняем.
+        if (s.commands && !old.commands) {
+            prefs(context).edit().putLong(KEY_LAST_COMMAND_TIME, System.currentTimeMillis()).apply()
+        }
         prefs(context).edit()
             .putBoolean(KEY_ENABLED, s.enabled)
             .putString(KEY_PHONE1, s.phone1)
@@ -124,7 +155,26 @@ object CallAlarm {
             .putBoolean(KEY_CONFIRM_SECOND, s.confirmSecond)
             .putBoolean(KEY_SPEAKERPHONE, s.speakerphone)
             .putInt(KEY_RING_SECONDS, s.ringSeconds)
+            .putBoolean(KEY_COMMANDS, s.commands)
+            .putBoolean(KEY_OFFLINE_CALLS, s.offlineCalls)
+            .putInt(KEY_OFFLINE_MINUTES, s.offlineMinutes)
             .apply()
+    }
+
+    /** Что мешает звонить; null — можно. */
+    fun problem(context: Context, s: Settings): String? = when {
+        !hasPermissions(context) -> "Сначала разрешите звонки"
+        s.phones.isEmpty() -> "Укажите хотя бы один номер"
+        !s.high.isSet && !s.low.isSet -> "Задайте хотя бы один порог: уровень или скорость"
+        else -> null
+    }
+
+    fun describeThresholds(s: Settings): String {
+        fun rule(t: AlarmRules.Threshold, sign: String, rate: String) = listOfNotNull(
+            t.levelMmol?.let { "$sign %.1f".format(it) },
+            t.rateMmolPer5Min?.let { "$rate %.1f за 5 мин".format(it) }
+        ).joinToString(" и ").ifEmpty { "выкл" }
+        return "высокий: ${rule(s.high, "≥", "рост ≥")}; низкий: ${rule(s.low, "≤", "падение ≥")}"
     }
 
     /** Оставляет в номере только «+» в начале и цифры: «+7 (900) 123-45-67» → «+79001234567». */
@@ -272,14 +322,209 @@ object CallAlarm {
         return "Тревоги нет"
     }
 
+    // ---------- Пауза и работа без интернета ----------
+
+    /** До какого времени звонки на паузе (команда «#тревоги-выкл 2ч»); 0 — паузы нет. */
+    private fun pauseUntil(context: Context) = prefs(context).getLong(KEY_PAUSE_UNTIL, 0L)
+
+    private fun offlineActive(context: Context, s: Settings): Boolean = s.offlineCalls &&
+        prefs(context).getBoolean(KEY_OFFLINE_ACTIVE, false) &&
+        !prefs(context).getBoolean(KEY_OFFLINE_SUPPRESSED, false)
+
+    /** Проверяет сеть на каждом показании: отдельного таймера нет, точность — около 5 минут. */
+    private fun updateOffline(context: Context, s: Settings, now: Long) {
+        val p = prefs(context)
+        val wasActive = p.getBoolean(KEY_OFFLINE_ACTIVE, false)
+        if (!s.offlineCalls || ReadingSender.hasInternet(context)) {
+            if (wasActive) Prefs.appendLog(context, "Режим «звонки без интернета» закончился")
+            p.edit().remove(KEY_OFFLINE_SINCE).remove(KEY_OFFLINE_CHECKED)
+                .remove(KEY_OFFLINE_ACTIVE).remove(KEY_OFFLINE_SUPPRESSED).apply()
+            return
+        }
+        // Был перерыв в показаниях — что тогда было с сетью, неизвестно, отсчёт сначала.
+        val gap = now - p.getLong(KEY_OFFLINE_CHECKED, 0L) > AlarmRules.MAX_GAP_MS
+        val since = if (wasActive || !gap) p.getLong(KEY_OFFLINE_SINCE, now) else now
+        val active = wasActive || now - since >= s.offlineMinutes * 60_000L
+        p.edit().putLong(KEY_OFFLINE_SINCE, since).putLong(KEY_OFFLINE_CHECKED, now)
+            .putBoolean(KEY_OFFLINE_ACTIVE, active).apply()
+        if (active && !wasActive) {
+            Prefs.appendLog(context, "Интернета нет с ${hhmm(since)} (${ReadingSender.networkState(context)}) — " +
+                "звонки при тревоге работают, даже если выключены")
+        }
+    }
+
+    /** Можно ли сейчас звонить. Пауза главнее режима без интернета: её попросили явно. */
+    private fun callsAllowed(context: Context, s: Settings, now: Long): Boolean {
+        val until = pauseUntil(context)
+        if (until > now) return false
+        if (until > 0L) {
+            prefs(context).edit().remove(KEY_PAUSE_UNTIL).apply()
+            Prefs.appendLog(context, "Пауза звонков закончилась")
+            // Пауза могла быть только у звонков без интернета, а он уже вернулся — тогда они выключены.
+            if (s.enabled) {
+                ReadingSender.sendAlarm(context, "🔔 Пауза закончилась, звонки при тревоге снова включены.", "конец паузы")
+            }
+        }
+        return s.enabled || offlineActive(context, s)
+    }
+
+    /** Строка для экрана и «#статус»; пусто — звонки выключены. */
+    fun callState(context: Context): String {
+        val s = getSettings(context)
+        val until = pauseUntil(context)
+        return when {
+            until > System.currentTimeMillis() -> "⏸ Звонки на паузе до ${hhmm(until)}"
+            s.enabled -> alarmStatus(context)
+            offlineActive(context, s) -> "📵 Интернета нет — звонки временно включены. ${alarmStatus(context)}"
+            else -> ""
+        }
+    }
+
+    // ---------- Команды из чата ----------
+
+    /** «Выключить», пришедшее позже этого, не выполняем: обстановка могла измениться. */
+    private const val MAX_OFF_COMMAND_AGE_MS = 10 * 60_000L
+
+    /**
+     * Та же команда так скоро — это MAX обновил своё уведомление после нашего ответа,
+     * а не новая просьба. Без этого ответ мог бы вызывать сам себя по кругу.
+     */
+    private const val SAME_COMMAND_MS = 30_000L
+
+    private var lastCommand: Command? = null
+    private var lastCommandHandledAt = 0L
+
+    private class ChatMessage(val text: String?, val timeMs: Long)
+
+    /** Чужие сообщения из уведомления; свои ответы начинаются не с «#» и командой не станут. */
+    private fun messagesFromOthers(sbn: StatusBarNotification): List<ChatMessage> {
+        val n = sbn.notification
+        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+        if (style != null && style.messages.isNotEmpty()) {
+            return style.messages.filter { !isFromMe(style, it) }.map { ChatMessage(it.text?.toString(), it.timestamp) }
+        }
+        val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        return listOf(ChatMessage(text, if (n.`when` > 0) n.`when` else sbn.postTime))
+    }
+
+    private fun handleCommands(context: Context, sbn: StatusBarNotification) {
+        messagesFromOthers(sbn).sortedBy { it.timeMs }.forEach { message ->
+            val command = ChatCommands.parse(message.text) ?: return@forEach
+            if (message.timeMs <= prefs(context).getLong(KEY_LAST_COMMAND_TIME, 0L)) return@forEach
+            prefs(context).edit().putLong(KEY_LAST_COMMAND_TIME, message.timeMs).commit()
+            val now = System.currentTimeMillis()
+            if (command == lastCommand && now - lastCommandHandledAt < SAME_COMMAND_MS) return@forEach
+            lastCommand = command
+            lastCommandHandledAt = now
+            val name = when (command) {
+                Command.On -> "включить звонки"
+                is Command.Off -> "выключить звонки" + (command.minutes?.let { " на $it мин" } ?: "")
+                Command.Status -> "статус"
+                Command.Help -> "помощь"
+                Command.Invalid -> "не распознана"
+            }
+            Prefs.appendLog(context, "Команда из чата: $name (отправлена в ${hhmm(message.timeMs)})")
+            ReadingSender.sendAlarm(context, execute(context, command, message.timeMs, now), "ответ на команду «$name»")
+        }
+    }
+
+    /** Выполняет команду и возвращает ответ в чат. */
+    private fun execute(context: Context, command: Command, sentAtMs: Long, now: Long): String = when (command) {
+        Command.On -> turnOn(context)
+        is Command.Off -> if (now - sentAtMs > MAX_OFF_COMMAND_AGE_MS) {
+            "⚠ Команда выключить звонки от ${hhmm(sentAtMs)} дошла с опозданием и не выполнена. Если нужно, отправьте её ещё раз."
+        } else {
+            turnOff(context, command.minutes, now)
+        }
+        Command.Status -> statusText(context, now)
+        Command.Help -> HELP
+        Command.Invalid -> "⚠ Не понял команду, ничего не изменилось.\n$HELP"
+    }
+
+    private val HELP = """
+        ℹ Команды BG2MAX:
+        #тревоги-вкл — включить звонки при тревоге
+        #тревоги-выкл — выключить
+        #тревоги-выкл 2ч — выключить на время (от 5 мин до 24 ч)
+        #статус — сахар, звонки, пороги, заряд и связь
+        #помощь — этот список
+    """.trimIndent()
+
+    private fun turnOn(context: Context): String {
+        val s = getSettings(context)
+        problem(context, s)?.let { return "❌ Звонки не включены. На телефоне в BG2MAX: ${it.lowercase()}." }
+        if (!Prefs.isEnabled(context)) {
+            return "❌ Звонки не включены: на телефоне выключена трансляция показаний, без неё тревога не сработает."
+        }
+        setSettings(context, s.copy(enabled = true))
+        prefs(context).edit().apply {
+            remove(KEY_PAUSE_UNTIL)
+            // Просят включить — значит, и молчание после подтверждённой тревоги больше не нужно.
+            Kind.values().forEach { remove(KEY_SNOOZE_PREFIX + it.name) }
+        }.apply()
+        return "✅ Звонки при тревоге включены. Пороги — ${describeThresholds(s)}." + simWarning(context)
+    }
+
+    private fun turnOff(context: Context, minutes: Int?, now: Long): String {
+        val s = getSettings(context)
+        val offline = offlineActive(context, s)
+        val paused = pauseUntil(context) > now
+        if (!s.enabled && !offline) return "ℹ Звонки при тревоге и так выключены." + offlineNote(s)
+        abortCalls = true
+        saveActive(context, null)
+        saveStreak(context, null)
+        if (minutes != null) {
+            val until = now + minutes * 60_000L
+            prefs(context).edit().putLong(KEY_PAUSE_UNTIL, until).apply()
+            return "⏸ Звонки при тревоге выключены до ${hhmm(until)}, потом включатся сами" +
+                if (s.enabled) "." else ", если интернета всё ещё не будет."
+        }
+        if (s.enabled) setSettings(context, s.copy(enabled = false))
+        if (paused) prefs(context).edit().remove(KEY_PAUSE_UNTIL).apply()
+        if (offline) {
+            prefs(context).edit().putBoolean(KEY_OFFLINE_SUPPRESSED, true).apply()
+            return "🔕 Звонки при тревоге выключены. Сами включатся, только если интернет вернётся и снова пропадёт."
+        }
+        return "🔕 Звонки при тревоге выключены. Включить: #тревоги-вкл" + offlineNote(s)
+    }
+
+    private fun offlineNote(s: Settings) =
+        if (s.offlineCalls) "\nЕсли интернета не будет дольше ${s.offlineMinutes} мин, звонки включатся сами." else ""
+
+    private fun simWarning(context: Context) = simStatus(context).takeIf { it.startsWith("⚠") }?.let { "\n$it" }.orEmpty()
+
+    private fun statusText(context: Context, now: Long): String {
+        val s = getSettings(context)
+        val battery = context.getSystemService(BatteryManager::class.java)
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val sugar = Prefs.getLastMgdl(context)?.let { (mgdl, time) ->
+            "%.1f ммоль/л, %d мин назад".format(GlucoseUtils.mgdlToMmol(mgdl), (now - time) / 60_000)
+        } ?: "показаний ещё не было"
+        val calls = callState(context).let { if (s.enabled && !it.startsWith("⏸")) "включены. $it" else it }
+        return listOfNotNull(
+            "ℹ Статус BG2MAX",
+            "Сахар: $sugar",
+            if (Prefs.isEnabled(context)) null else "⚠ Трансляция показаний выключена",
+            "Звонки: " + calls.ifEmpty { "выключены" },
+            "Пороги — ${describeThresholds(s)}",
+            problem(context, s)?.let { "⚠ Звонить не получится: ${it.lowercase()}" },
+            if (s.offlineCalls) "Без интернета дольше ${s.offlineMinutes} мин звонки включаются сами" else null,
+            "Телефон: заряд $battery %, ${ReadingSender.networkState(context)}"
+        ).joinToString("\n") + simWarning(context)
+    }
+
     // ---------- Обработка показаний ----------
 
     /** Вызывается на каждое показание (из фонового потока), после отправки его в MAX. */
     @Synchronized
     fun onReading(context: Context, reading: GlucoseReading) {
         val s = getSettings(context)
-        if (!s.enabled) return
         val now = System.currentTimeMillis()
+        updateOffline(context, s, now)
+        if (!callsAllowed(context, s, now)) {
+            if (loadActive(context) != null) saveActive(context, null)
+            return
+        }
         if (now - reading.timestampMs > MAX_READING_AGE_MS) return
         // Повтор того же показания приходит без дельты и снял бы тревогу по скорости.
         if (reading.timestampMs <= prefs(context).getLong(KEY_LAST_READING, 0L)) return
@@ -342,7 +587,13 @@ object CallAlarm {
      * тревоги, — тревога подтверждена. Вызывается слушателем уведомлений.
      */
     @Synchronized
-    fun onChatNotification(context: Context, sbn: StatusBarNotification) {
+    fun onChatNotification(context: Context, sbn: StatusBarNotification, isNew: Boolean) {
+        if (getSettings(context).commands) {
+            handleCommands(context, sbn)
+            // Команда — не подтверждение: «#статус» во время тревоги не должен её заглушить.
+            if (ChatCommands.parse(messagesFromOthers(sbn).lastOrNull()?.text) != null) return
+        }
+        if (!isNew) return
         val active = loadActive(context)
         if (active == null && !callsRunning.get()) return
         val since = active?.sinceMs ?: roundStartedAt
@@ -370,14 +621,19 @@ object CallAlarm {
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
         val last = style?.messages?.lastOrNull()
         if (style != null && last != null) {
-            val sender = last.person
-            // В MessagingStyle сообщения владельца телефона идут без отправителя или от style.user.
-            val fromMe = sender == null ||
-                (sender.key != null && sender.key == style.user.key) ||
-                (sender.name != null && sender.name.toString() == style.user.name?.toString())
-            return !fromMe && last.timestamp >= sinceMs
+            return !isFromMe(style, last) && last.timestamp >= sinceMs
         }
         return sbn.postTime >= sinceMs && sbn.postTime >= ownLastSentMs + OWN_ECHO_MS
+    }
+
+    /** В MessagingStyle сообщения владельца телефона идут без отправителя или от style.user. */
+    private fun isFromMe(
+        style: NotificationCompat.MessagingStyle,
+        message: NotificationCompat.MessagingStyle.Message
+    ): Boolean {
+        val sender = message.person ?: return true
+        return (sender.key != null && sender.key == style.user.key) ||
+            (sender.name != null && sender.name.toString() == style.user.name?.toString())
     }
 
     // ---------- Звонки ----------

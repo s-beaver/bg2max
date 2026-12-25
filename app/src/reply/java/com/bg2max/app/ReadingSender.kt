@@ -195,11 +195,18 @@ object ReadingSender {
         return "$screen, $doze, ${networkState(context)}"
     }
 
+    /** Есть сеть, и Android подтвердил в ней интернет; при белых списках — false. */
+    fun hasInternet(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
     /**
      * «интернет не подтверждён» — Android не смог достучаться до своего сервера проверки
      * (у Google) — типичная картина при белых списках, хотя MAX при этом может работать.
      */
-    private fun networkState(context: Context): String {
+    fun networkState(context: Context): String {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return "сети нет"
         val type = when {
