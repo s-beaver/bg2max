@@ -140,6 +140,10 @@
             android:textColor="#666666" />
 
         <include
+            android:id="@+id/callAlarm"
+            layout="@layout/view_call_alarm" />
+
+        <include
             android:id="@+id/messageOptions"
             layout="@layout/view_message_options" />
 
@@ -148,7 +152,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Сохранить настройки сообщения" />
+            android:text="Сохранить настройки" />
 
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/switchEnabled"

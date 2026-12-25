@@ -16,7 +16,8 @@ class DisclaimerActivity : AppCompatActivity() {
 
     companion object {
         /** Увеличить при существенном изменении текста — все пользователи примут его заново. */
-        const val CURRENT_VERSION = 1
+        // 2 — добавлен п. 5 о тревожном звонке (0.5.0).
+        const val CURRENT_VERSION = 2
 
         private const val EXTRA_VIEW_ONLY = "view_only"
 

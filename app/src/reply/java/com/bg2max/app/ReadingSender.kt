@@ -49,6 +49,17 @@ object ReadingSender {
     fun sendTest(context: Context, text: String): Boolean =
         trySend(context, Pending(text, "тестовое сообщение", System.currentTimeMillis(), Kind.TEST), keepIfUndelivered = false)
 
+    /**
+     * Сообщение о тревожном звонке (CallAlarm): не откладывается — звонок идёт в любом случае,
+     * а устаревшее «звоню» в чате только запутает.
+     */
+    @Synchronized
+    fun sendAlarm(context: Context, text: String, summary: String): Boolean =
+        trySend(context, Pending(text, summary, System.currentTimeMillis(), Kind.NOTICE), keepIfUndelivered = false)
+
+    /** Время последней нашей отправки в MAX — чтобы не принять своё же сообщение за ответ получателя. */
+    val lastSentAtMs: Long get() = lastSentAt
+
     /** Вызывается слушателем уведомлений, когда получена кнопка ответа выбранного чата. */
     @Synchronized
     fun onButtonCaptured(context: Context) {

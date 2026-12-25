@@ -43,8 +43,8 @@ android {
             dimension = "transport"
             applicationIdSuffix = ".reply"
             // Своя нумерация, отдельно от bot.
-            versionCode = 7
-            versionName = "0.4.0"
+            versionCode = 11
+            versionName = "0.5.0-beta4"
         }
     }
 
@@ -106,4 +106,6 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.activity:activity-ktx:1.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+
+    testImplementation("junit:junit:4.13.2")
 }

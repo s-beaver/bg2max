@@ -23,6 +23,8 @@ object GlucoseEventHandler {
         val text = GlucoseUtils.formatMessage(reading, Prefs.getMessageOptions(context), aaps)
         // Способ отправки свой у каждого варианта приложения: src/bot или src/reply.
         ReadingSender.send(context, text, "%.1f ммоль/л %s".format(mmol, arrow), reading.timestampMs)
+        // Тревожный звонок по порогам — только в варианте reply, в bot заглушка.
+        CallAlarm.onReading(context, reading)
     }
 
     private fun withDelta(reading: GlucoseReading, previous: Pair<Double, Long>?): GlucoseReading {

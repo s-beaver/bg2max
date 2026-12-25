@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Тревожный звонок по сотовой связи (CallAlarm) — только в варианте reply. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="4. Звонок при тревоге"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="Когда сахар выходит за порог, этот телефон звонит по сотовой связи на номер 1, потом на номер 2 (звонок сбрасывается через заданное ниже время) и пишет в чат MAX, почему звонит. Звонки повторяются каждые 15 минут, не больше 3 раз, пока сахар за порогом. Чтобы остановить звонки, напишите в чат MAX любое сообщение — тогда этот порог молчит 60 минут."
+        android:textSize="12sp"
+        android:textColor="#666666" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switchCallEnabled"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Звонить при тревоге" />
+
+    <TextView
+        android:id="@+id/textCallState"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="14sp" />
+
+    <EditText
+        android:id="@+id/inputPhone1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:hint="Номер 1, например +79001234567"
+        android:importantForAutofill="no"
+        android:inputType="phone" />
+
+    <EditText
+        android:id="@+id/inputPhone2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Номер 2 (необязательно)"
+        android:importantForAutofill="no"
+        android:inputType="phone" />
+
+    <!-- Высокий сахар -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Высокий сахар" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="выше"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/inputHighLevel"
+            android:layout_width="64dp"
+            android:layout_height="wrap_content"
+            android:digits="0123456789.,"
+            android:gravity="center"
+            android:hint="—"
+            android:importantForAutofill="no"
+            android:inputType="numberDecimal"
+            android:maxLength="4" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="ммоль/л"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="рост от"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/inputHighRate"
+            android:layout_width="56dp"
+            android:layout_height="wrap_content"
+            android:digits="0123456789.,"
+            android:gravity="center"
+            android:hint="—"
+            android:importantForAutofill="no"
+            android:inputType="numberDecimal"
+            android:maxLength="3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="за 5 мин"
+            android:textSize="13sp" />
+
+    </LinearLayout>
+
+    <!-- Низкий сахар -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Низкий сахар" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="ниже"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/inputLowLevel"
+            android:layout_width="64dp"
+            android:layout_height="wrap_content"
+            android:digits="0123456789.,"
+            android:gravity="center"
+            android:hint="—"
+            android:importantForAutofill="no"
+            android:inputType="numberDecimal"
+            android:maxLength="4" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="ммоль/л"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="падение от"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/inputLowRate"
+            android:layout_width="56dp"
+            android:layout_height="wrap_content"
+            android:digits="0123456789.,"
+            android:gravity="center"
+            android:hint="—"
+            android:importantForAutofill="no"
+            android:inputType="numberDecimal"
+            android:maxLength="3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="за 5 мин"
+            android:textSize="13sp" />
+
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="Скорость — в ммоль/л за 5 минут, положительным числом (например, 1). Задан только уровень — звонок, когда сахар за ним; только скорость — при таком росте или падении на любом уровне; оба — когда выполнены оба условия. Пустые оба поля — порог выключен."
+        android:textSize="12sp"
+        android:textColor="#666666" />
+
+    <CheckBox
+        android:id="@+id/checkboxConfirmSecond"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Подтверждать вторым показанием (звонок на 5 минут позже, зато без звонков от случайных скачков сенсора)" />
+
+    <CheckBox
+        android:id="@+id/checkboxSpeakerphone"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Включать громкую связь (гудки и голос ответившего будут слышны рядом с этим телефоном)" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Сбрасывать звонок через"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/inputRingSeconds"
+            android:layout_width="64dp"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:hint="40"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:maxLength="3" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="секунд"
+            android:textSize="14sp" />
+
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="От 15 до 300, обычно 40. Отсчёт — с начала вызова; отвеченный звонок тоже оборвётся, поэтому для разговора поставьте 120–180. Чем больше время, тем вероятнее, что неотвеченный звонок попадёт в голосовую почту (это может быть платно), и тем позже начнётся звонок на номер 2."
+        android:textSize="12sp"
+        android:textColor="#666666" />
+
+    <TextView
+        android:id="@+id/textCallPermissions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textSize="14sp" />
+
+    <Button
+        android:id="@+id/btnCallPermissions"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Разрешить звонки" />
+
+    <TextView
+        android:id="@+id/textSim"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textSize="14sp" />
+
+    <Button
+        android:id="@+id/btnSim"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Выбрать SIM" />
+
+    <Button
+        android:id="@+id/btnTestCall"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Проверить звонок" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="На телефоне того, кому звонят: добавьте номер этого телефона в избранное и в режиме «Не беспокоить» разрешите звонки от избранных — иначе ночью звонок может пройти без звука. На Xiaomi у BG2MAX в разрешениях выберите для звонков «Разрешить всегда», а не «Спрашивать»."
+        android:textSize="12sp"
+        android:textColor="#666666" />
+
+</LinearLayout>

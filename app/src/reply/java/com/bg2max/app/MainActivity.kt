@@ -35,6 +35,14 @@ class MainActivity : AppCompatActivity() {
             startForwardService()
         }
 
+    private val callPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+            if (!CallAlarm.hasPermissions(this)) {
+                Toast.makeText(this, "Без разрешения на звонки тревожный звонок не сработает", Toast.LENGTH_LONG).show()
+            }
+            refresh()
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!DisclaimerActivity.isAccepted(this)) {
@@ -48,6 +56,7 @@ class MainActivity : AppCompatActivity() {
         binding.textVersion.text = "v${BuildConfig.VERSION_NAME}"
         binding.switchEnabled.isChecked = Prefs.isEnabled(this)
         MessageOptionsView.show(binding.messageOptions, Prefs.getMessageOptions(this))
+        showCallSettings(CallAlarm.getSettings(this))
 
         binding.btnAccess.setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -66,6 +75,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnPrivacy.setOnClickListener { startActivity(DataWipe.privacyIntent()) }
         binding.btnWipe.setOnClickListener { confirmWipe() }
         binding.switchEnabled.setOnCheckedChangeListener { _, checked -> onToggleEnabled(checked) }
+
+        binding.callAlarm.btnCallPermissions.setOnClickListener {
+            callPermissionLauncher.launch(CallAlarm.requiredPermissions)
+        }
+        binding.callAlarm.btnSim.setOnClickListener { pickSim() }
+        binding.callAlarm.btnTestCall.setOnClickListener { confirmTestCall() }
+        binding.callAlarm.switchCallEnabled.setOnCheckedChangeListener { _, checked -> onToggleCallAlarm(checked) }
     }
 
     override fun onResume() {
@@ -114,6 +130,114 @@ class MainActivity : AppCompatActivity() {
         binding.textLog.text = Prefs.getLog(this)
         binding.textAapsDump.text = Prefs.getLastAapsDumpText(this)
         MessageOptionsView.refreshAaps(binding.messageOptions, this)
+
+        val call = binding.callAlarm
+        val hasCallPermissions = CallAlarm.hasPermissions(this)
+        call.textCallPermissions.text =
+            if (hasCallPermissions) "✅ Звонки разрешены" else "❌ Нет разрешения на звонки"
+        call.btnCallPermissions.isEnabled = !hasCallPermissions
+        call.textSim.text = CallAlarm.simStatus(this)
+        call.btnSim.isEnabled = hasCallPermissions
+        call.textCallState.text = if (CallAlarm.getSettings(this).enabled) CallAlarm.alarmStatus(this) else ""
+    }
+
+    private fun showCallSettings(s: CallAlarm.Settings) {
+        fun num(v: Double?) = v?.let { it.toString().removeSuffix(".0").replace('.', ',') }.orEmpty()
+        with(binding.callAlarm) {
+            switchCallEnabled.isChecked = s.enabled
+            inputPhone1.setText(s.phone1)
+            inputPhone2.setText(s.phone2)
+            inputHighLevel.setText(num(s.high.levelMmol))
+            inputHighRate.setText(num(s.high.rateMmolPer5Min))
+            inputLowLevel.setText(num(s.low.levelMmol))
+            inputLowRate.setText(num(s.low.rateMmolPer5Min))
+            checkboxConfirmSecond.isChecked = s.confirmSecond
+            checkboxSpeakerphone.isChecked = s.speakerphone
+            inputRingSeconds.setText(s.ringSeconds.toString())
+        }
+    }
+
+    private fun readCallSettings(): CallAlarm.Settings = with(binding.callAlarm) {
+        fun num(input: android.widget.EditText) = AlarmRules.parseNumber(input.text.toString())
+        CallAlarm.Settings(
+            enabled = switchCallEnabled.isChecked,
+            phone1 = CallAlarm.normalizePhone(inputPhone1.text.toString()),
+            phone2 = CallAlarm.normalizePhone(inputPhone2.text.toString()),
+            high = AlarmRules.Threshold(num(inputHighLevel), num(inputHighRate)),
+            low = AlarmRules.Threshold(num(inputLowLevel), num(inputLowRate)),
+            confirmSecond = checkboxConfirmSecond.isChecked,
+            speakerphone = checkboxSpeakerphone.isChecked,
+            ringSeconds = AlarmRules.parseRingSeconds(inputRingSeconds.text.toString())
+        )
+    }
+
+    /** Что мешает включить звонок; null — можно. */
+    private fun callAlarmProblem(s: CallAlarm.Settings): String? = when {
+        !CallAlarm.hasPermissions(this) -> "Сначала разрешите звонки"
+        s.phones.isEmpty() -> "Укажите хотя бы один номер"
+        !s.high.isSet && !s.low.isSet -> "Задайте хотя бы один порог: уровень или скорость"
+        else -> null
+    }
+
+    private fun onToggleCallAlarm(checked: Boolean) {
+        val s = readCallSettings()
+        if (checked) {
+            val problem = callAlarmProblem(s)
+            if (problem != null) {
+                Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+                binding.callAlarm.switchCallEnabled.isChecked = false
+                if (!CallAlarm.hasPermissions(this)) callPermissionLauncher.launch(CallAlarm.requiredPermissions)
+                return
+            }
+        } else if (!CallAlarm.getSettings(this).enabled) {
+            return // Выключили программно после неудачной проверки — сохранять и писать в журнал нечего.
+        }
+        CallAlarm.setSettings(this, s)
+        binding.callAlarm.inputRingSeconds.setText(s.ringSeconds.toString())
+        Prefs.appendLog(this, "Звонок при тревоге " + if (checked) "включён: ${describeRules(s)}" else "выключен")
+        refresh()
+    }
+
+    private fun describeRules(s: CallAlarm.Settings): String {
+        fun rule(t: AlarmRules.Threshold, sign: String, rate: String) = listOfNotNull(
+            t.levelMmol?.let { "$sign %.1f".format(it) },
+            t.rateMmolPer5Min?.let { "$rate %.1f за 5 мин".format(it) }
+        ).joinToString(" и ").ifEmpty { "выкл" }
+        return "высокий: ${rule(s.high, "≥", "рост ≥")}; низкий: ${rule(s.low, "≤", "падение ≥")}; " +
+            "номеров: ${s.phones.size}; второе показание: " + if (s.confirmSecond) "да" else "нет"
+    }
+
+    private fun pickSim() {
+        val sims = CallAlarm.availableSims(this) {
+            Prefs.appendLog(this, "Не удалось получить список SIM: ${it.javaClass.simpleName}: ${it.message}")
+        }
+        if (sims.isEmpty()) {
+            Toast.makeText(this, "Нет SIM-карты, с которой можно звонить", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = (listOf("Как в настройках телефона") + sims.map { it.label }).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("С какой SIM звонить?")
+            .setItems(labels) { _, index ->
+                CallAlarm.setSim(this, if (index == 0) null else sims[index - 1])
+                refresh()
+            }
+            .show()
+    }
+
+    private fun confirmTestCall() {
+        saveOptions(showToast = false)
+        AlertDialog.Builder(this)
+            .setTitle("Проверить звонок?")
+            .setMessage("Телефон сейчас позвонит на номера из настроек по очереди, каждый звонок сбросится через " +
+                "${CallAlarm.getSettings(this).ringSeconds} с. " +
+                "Проверьте на телефоне получателя, что звонок слышен в режиме «Не беспокоить».")
+            .setPositiveButton("Позвонить") { _, _ ->
+                CallAlarm.testCall(this)?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                refresh()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun hasListenerAccess() =
@@ -170,6 +294,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveOptions(showToast: Boolean) {
         Prefs.setMessageOptions(this, MessageOptionsView.read(binding.messageOptions))
+        val call = readCallSettings()
+        val problem = if (call.enabled) callAlarmProblem(call) else null
+        if (problem != null) {
+            // Номера или пороги стёрли при включённом звонке — выключаем, чтобы не было иллюзии защиты.
+            binding.callAlarm.switchCallEnabled.isChecked = false
+            Toast.makeText(this, "Звонок при тревоге выключен: $problem", Toast.LENGTH_LONG).show()
+            return
+        }
+        CallAlarm.setSettings(this, call)
+        // Пустое или слишком большое значение заменено — показываем то, что действует.
+        binding.callAlarm.inputRingSeconds.setText(call.ringSeconds.toString())
         if (showToast) Toast.makeText(this, "Настройки сохранены", Toast.LENGTH_SHORT).show()
     }
 

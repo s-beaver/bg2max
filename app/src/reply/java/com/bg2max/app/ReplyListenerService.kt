@@ -125,6 +125,9 @@ class ReplyListenerService : NotificationListenerService() {
             (if (saved == null) "получена" else if (renewed) "обновлена (новый PendingIntent)" else "та же") +
             if (wasBlocked) ", отправка снова разрешена" else "")
         ReadingSender.onButtonCaptured(this)
+        // Сообщение получателя подтверждает тревожный звонок. Только новые уведомления: то, что
+        // осталось в шторке с прошлого запуска, ничего не подтверждает.
+        if (event == "новое") CallAlarm.onChatNotification(this, sbn)
         ReplyState.changed()
     }
 
