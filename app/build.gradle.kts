@@ -43,8 +43,8 @@ android {
             dimension = "transport"
             applicationIdSuffix = ".reply"
             // Своя нумерация, отдельно от bot.
-            versionCode = 12
-            versionName = "0.5.0-beta5"
+            versionCode = 13
+            versionName = "0.5.0"
         }
     }
 

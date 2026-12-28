@@ -8,7 +8,7 @@
 
 ## Скачать
 
-Текущая версия — **0.4.0**: [`bg2max-0.4.0.apk`](https://github.com/s-beaver/bg2max/releases/download/v0.4.0/bg2max-0.4.0.apk) (Android 8+), инструкция — [`bg2max-guide.pdf`](https://github.com/s-beaver/bg2max/releases/download/v0.4.0/bg2max-guide.pdf). Все версии — на [странице релизов](https://github.com/s-beaver/bg2max/releases). Лендинг: [s-beaver.github.io/bg2max](https://s-beaver.github.io/bg2max/).
+Текущая версия — **0.5.0**: [`bg2max-0.5.0.apk`](https://github.com/s-beaver/bg2max/releases/download/v0.5.0/bg2max-0.5.0.apk) (Android 8+), инструкция — [`bg2max-guide.pdf`](https://github.com/s-beaver/bg2max/releases/download/v0.5.0/bg2max-guide.pdf). Все версии — на [странице релизов](https://github.com/s-beaver/bg2max/releases). Лендинг: [s-beaver.github.io/bg2max](https://s-beaver.github.io/bg2max/).
 
 ## Два варианта приложения
 
@@ -137,7 +137,7 @@ MAX входит в «белые списки», а BG2MAX отправляет 
 Нет. BG2MAX — не медицинское изделие, сообщения могут опаздывать или теряться. Тревоги о низком и высоком сахаре оставьте включёнными.
 
 **Как обновить приложение?**
-Скачать новую версию ([0.4.0](https://github.com/s-beaver/bg2max/releases/download/v0.4.0/bg2max-0.4.0.apk)) и установить поверх — настройки сохранятся. Если стоит 0.2.0 или 0.3.0 и после обновления показания не идут, выключите и снова включите «Транслировать в MAX»; начиная с 0.3.1 сервис запускается после обновления сам. Тестовую сборку с `debug` в имени файла один раз нужно удалить перед установкой: у неё другая подпись.
+Скачать новую версию ([0.5.0](https://github.com/s-beaver/bg2max/releases/download/v0.5.0/bg2max-0.5.0.apk)) и установить поверх — настройки сохранятся. Если стоит 0.2.0 или 0.3.0 и после обновления показания не идут, выключите и снова включите «Транслировать в MAX»; начиная с 0.3.1 сервис запускается после обновления сам. Тестовую сборку с `debug` в имени файла один раз нужно удалить перед установкой: у неё другая подпись.
 
 **Xiaomi не даёт включить доступ к уведомлениям.**
 Android помечает этот доступ как «ограниченную настройку» для приложений из файла, а на HyperOS нет пункта, чтобы её разрешить. Удалите BG2MAX и поставьте заново через SAI (Split APKs Installer).
