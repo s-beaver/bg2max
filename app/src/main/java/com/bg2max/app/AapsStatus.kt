@@ -51,16 +51,17 @@ data class AapsStatus(
 
         fun fromExtras(extras: Bundle, receivedAt: Long): AapsStatus {
             val pumpStatus = extras.getString("pumpStatus")
+            val pumpTimeMs = number(extras, "pumpTimeStamp")?.toLong()?.takeIf { it > 0 }
             return AapsStatus(
                 receivedAt = receivedAt,
                 iob = number(extras, "iob"),
                 // AAPS шлёт отрицательный COB, когда он неизвестен.
                 cob = number(extras, "cob")?.takeIf { it >= 0 },
-                reservoir = number(extras, "pumpReservoir")?.takeIf { it >= 0 },
-                pumpBattery = number(extras, "pumpBattery")?.toInt()?.takeIf { it in 0..100 },
+                reservoir = knownPumpValue(number(extras, "pumpReservoir"), pumpTimeMs)?.takeIf { it >= 0 },
+                pumpBattery = knownPumpValue(number(extras, "pumpBattery"), pumpTimeMs)?.toInt()?.takeIf { it in 0..100 },
                 phoneBattery = number(extras, "phoneBattery")?.toInt()?.takeIf { it in 0..100 },
                 profile = extras.getString("profile")?.takeIf { it.isNotBlank() },
-                pumpTimeMs = number(extras, "pumpTimeStamp")?.toLong()?.takeIf { it > 0 },
+                pumpTimeMs = pumpTimeMs,
                 lastBolus = pumpStatus?.let { LAST_BOLUS.find(it) }?.let { m ->
                     "${m.groupValues[1].replace('.', ',')} Ед в ${m.groupValues[2]}"
                 },
@@ -71,6 +72,14 @@ data class AapsStatus(
                 tempBasalMinutes = number(extras, "tempBasalDurationInMinutes")?.toLong()?.takeIf { it > 0 }
             )
         }
+
+        /**
+         * Пока AAPS не знает состояния помпы (например, перезапустился и ещё не связался с ней), он шлёт
+         * резервуар и заряд нулями без времени последней связи. Такой ноль — «неизвестно», а не
+         * «пусто»; ноль при известном времени связи настоящий и остаётся.
+         */
+        fun knownPumpValue(value: Double?, pumpTimeMs: Long?): Double? =
+            value?.takeUnless { it == 0.0 && pumpTimeMs == null }
 
         /** Тип поля заранее неизвестен (Double/Int/Long/String) — берём как есть. */
         fun number(extras: Bundle, key: String): Double? =
